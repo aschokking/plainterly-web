@@ -1,0 +1,13 @@
+{
+  "name": "plainterly-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "python3 -m http.server 8000 --bind 127.0.0.1 --directory site",
+    "test": "node test/test_core.js",
+    "deploy": "sst deploy --stage production"
+  },
+  "devDependencies": {
+    "sst": "3.19.3"
+  }
+}

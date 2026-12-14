@@ -1,0 +1,6 @@
+node_modules
+.sst
+sst-env.d.ts
+__pycache__/
+*.3mf
+*.stl

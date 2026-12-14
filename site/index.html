@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>plainterly · 2-color bookmark maker</title>
+<meta name="description" content="Turn any picture into a two-color 3D-printable bookmark, right in your browser.">
+<style>
+  :root {
+    --paper: #f6f2ea;
+    --card: #fffdf8;
+    --ink: #22201c;
+    --muted: #6b655b;
+    --line: #e3ddd1;
+    --accent: #c2502b;
+    --accent-ink: #fff;
+    --radius: 12px;
+    --shadow: 0 1px 2px rgba(40, 30, 10, .06), 0 6px 24px rgba(40, 30, 10, .06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    padding: 22px clamp(16px, 4vw, 40px) 8px;
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  header h1 { margin: 0; font: 600 26px/1.1 Georgia, "Times New Roman", serif; letter-spacing: -.01em; }
+  header p { margin: 0; color: var(--muted); }
+  main {
+    display: grid;
+    grid-template-columns: minmax(300px, 380px) 1fr;
+    gap: 20px;
+    padding: 12px clamp(16px, 4vw, 40px) 40px;
+    align-items: start;
+  }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .controls { padding: 6px 0; }
+  details { border-top: 1px solid var(--line); }
+  details:first-of-type { border-top: 0; }
+  summary {
+    list-style: none; cursor: pointer; user-select: none;
+    padding: 14px 18px; font-weight: 600; display: flex; align-items: center; gap: 8px;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  summary .num {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--ink); color: var(--paper); font-size: 12px;
+  }
+  .section { padding: 0 18px 16px; display: grid; gap: 14px; }
+
+  .drop {
+    border: 2px dashed #cfc6b6; border-radius: 10px; padding: 18px; text-align: center;
+    color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #fbf3ec; }
+  .drop strong { color: var(--ink); }
+  .drop input { display: none; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+
+  label.field { display: grid; gap: 4px; font-size: 14px; }
+  .field .top { display: flex; justify-content: space-between; gap: 8px; }
+  .field .val { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 0; }
+  input[type=number], input[type=text], select {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+    background: #fff; font: inherit; color: inherit;
+  }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+  .colors { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .color { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  input[type=color] { width: 38px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; padding: 7px 12px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  button:hover { border-color: #bdb3a2; }
+  button.primary {
+    background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
+    font-weight: 600; padding: 11px 16px; font-size: 16px;
+  }
+  button.primary:hover { filter: brightness(1.05); }
+  button:disabled { opacity: .5; cursor: progress; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 6px 12px; background: #fff; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 20px; align-items: start; }
+  @media (max-width: 1100px) { .stage { grid-template-columns: 1fr; } }
+  .viewer { padding: 14px; display: grid; gap: 12px; justify-items: center; }
+  .canvas-wrap {
+    display: grid; place-items: center;
+    background: repeating-conic-gradient(#ece6da 0 25%, #f4efe6 0 50%) 0 0 / 18px 18px;
+    border-radius: 10px; padding: 18px; min-width: 260px; min-height: 260px;
+  }
+  #view {
+    display: block; max-width: 100%;
+    width: auto; height: auto; border-radius: 3px;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .25));
+  }
+  .empty { color: var(--muted); text-align: center; padding: 40px 10px; max-width: 260px; }
+
+  .side { display: grid; gap: 20px; }
+  .panel { padding: 16px 18px; display: grid; gap: 12px; }
+  .panel h2 { margin: 0; font-size: 16px; }
+  .legend { display: grid; gap: 6px; }
+  .legend .lv { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; font-size: 13.5px; }
+  .legend .sw { width: 28px; height: 20px; border-radius: 4px; border: 1px solid rgba(0,0,0,.15); }
+  .legend .pct { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 2px; }
+  .bar > i { display: block; height: 100%; background: var(--muted); }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 14px; margin: 0; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .downloads { display: grid; gap: 8px; }
+  .downloads .row button { flex: 1; }
+  .error {
+    background: #fdecea; color: #8a1f11; border: 1px solid #f3c3bb;
+    padding: 9px 12px; border-radius: 8px; font-size: 13.5px;
+  }
+  .note { background: #f1f6ee; border: 1px solid #d6e5cd; color: #2f4a22; padding: 9px 12px; border-radius: 8px; font-size: 13.5px; }
+  ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
+  .steps b { font-variant-numeric: tabular-nums; }
+  footer { padding: 0 clamp(16px, 4vw, 40px) 30px; color: var(--muted); font-size: 13px; }
+  footer a { color: inherit; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>plainterly</h1>
+  <p>Turn any picture into a two-color 3D-printed bookmark. Everything happens in your browser.</p>
+</header>
+
+<main>
+  <div class="card controls">
+    <details open>
+      <summary><span class="num">1</span> Pick a picture</summary>
+      <div class="section">
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*">
+          <strong>Drop an image here</strong> or click to choose one.<br>
+          <span class="hint">You can also paste with Ctrl/⌘+V. Photos with clear light and dark areas work best.</span>
+        </label>
+        <div class="row">
+          <span class="hint">No picture handy?</span>
+          <button type="button" data-sample="mountains">Try a sample</button>
+        </div>
+      </div>
+    </details>
+
+    <details open>
+      <summary><span class="num">2</span> Size &amp; framing</summary>
+      <div class="section">
+        <div class="grid2">
+          <label class="field"><span>Width (mm)</span><input type="number" data-key="width" min="20" max="240" step="1"></label>
+          <label class="field"><span>Height (mm)</span><input type="number" data-key="height" min="20" max="240" step="1"></label>
+          <button type="button" id="rotate" title="Swap width and height">⟲ Rotate</button>
+        </div>
+        <div class="field">
+          <span>Framing</span>
+          <div class="seg" data-seg="fit">
+            <button type="button" data-value="cover">Fill (crop edges)</button>
+            <button type="button" data-value="contain">Fit whole picture</button>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" data-key="hole"> Tassel hole (4 mm, on the short end)</label>
+      </div>
+    </details>
+
+    <details open>
+      <summary><span class="num">3</span> Look</summary>
+      <div class="section">
+        <label class="field">
+          <span class="top"><span>Tones</span><span class="val" data-out="levels"></span></span>
+          <input type="range" data-key="levels" min="2" max="8" step="1">
+          <span class="hint">How many shades between dark and light. More = more detail, fewer = bolder poster look.</span>
+        </label>
+        <label class="field">
+          <span class="top"><span>Contrast</span><span class="val" data-out="contrast"></span></span>
+          <input type="range" data-key="contrast" min="0.5" max="3" step="0.05">
+        </label>
+        <label class="field">
+          <span class="top"><span>Smoothing</span><span class="val" data-out="blur"></span></span>
+          <input type="range" data-key="blur" min="0" max="4" step="0.1">
+          <span class="hint">Blurs a little before posterizing to remove speckles.</span>
+        </label>
+        <label class="check"><input type="checkbox" data-key="invert"> Invert (swap which parts are light)</label>
+      </div>
+    </details>
+
+    <details open>
+      <summary><span class="num">4</span> Filament colors</summary>
+      <div class="section">
+        <div class="colors">
+          <label class="color"><input type="color" data-key="darkColor"> Base (dark)</label>
+          <label class="color"><input type="color" data-key="lightColor"> Top (light)</label>
+        </div>
+        <p class="hint">Only used for the preview and the slicer's color swatches. Pick colors close to your real filament.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary><span class="num">5</span> Advanced</summary>
+      <div class="section">
+        <div class="grid2" style="grid-template-columns: 1fr 1fr;">
+          <label class="field"><span>Layer height (mm)</span><input type="number" data-key="layer" min="0.04" max="0.3" step="0.01"></label>
+          <label class="field"><span>Base thickness (mm)</span><input type="number" data-key="base" min="0.2" max="3" step="0.05"></label>
+        </div>
+        <label class="field">
+          <span class="top"><span>Auto-contrast clip (%)</span><span class="val" data-out="autoContrast"></span></span>
+          <input type="range" data-key="autoContrast" min="0" max="10" step="0.5">
+          <span class="hint">Stretches the picture's darkest and lightest parts to full range, ignoring this % of outliers. 0 = off.</span>
+        </label>
+        <label class="field">
+          <span class="top"><span>Opacity length (mm)</span><span class="val" data-out="opacityMm"></span></span>
+          <input type="range" data-key="opacityMm" min="0.05" max="1.5" step="0.01">
+          <span class="hint">How quickly the light filament hides the dark base. Smaller = more opaque filament.</span>
+        </label>
+        <label class="field">
+          <span class="top"><span>Max saturation</span><span class="val" data-out="maxSaturation"></span></span>
+          <input type="range" data-key="maxSaturation" min="0.5" max="0.98" step="0.01">
+          <span class="hint">How close the brightest tone gets to fully covering the base.</span>
+        </label>
+        <label class="field">
+          <span>Custom layer counts</span>
+          <input type="text" data-key="binLayers" placeholder="e.g. 0,1,2,3,5,8 (overrides the three settings above)">
+        </label>
+        <div class="row">
+          <button type="button" id="calibrate">Load calibration strip</button>
+          <button type="button" id="reset">Reset everything</button>
+        </div>
+        <p class="hint">The calibration strip prints one band per layer count (0–7) so you can measure your filament.
+          See “Calibrating opacity-mm” in the project's README.</p>
+      </div>
+    </details>
+  </div>
+
+  <div class="stage">
+    <div class="card viewer">
+      <div class="seg" data-seg="view">
+        <button type="button" data-value="print">Print preview</button>
+        <button type="button" data-value="heightmap">Height map</button>
+        <button type="button" data-value="original">Original</button>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="view" hidden></canvas>
+        <div class="empty" id="empty">Pick a picture (or try the sample) to see your bookmark here.</div>
+      </div>
+      <label class="check" id="reliefToggle"><input type="checkbox" id="relief" checked> Show 3D relief shading</label>
+    </div>
+
+    <div class="side">
+      <div class="card panel">
+        <h2>Download</h2>
+        <div id="error" class="error" hidden></div>
+        <div id="warn" class="note" hidden></div>
+        <div class="downloads">
+          <button type="button" class="primary" id="dl3mf" disabled>Download for Bambu Studio (.3mf)</button>
+          <div class="row">
+            <button type="button" id="dlstl" disabled>STL (any slicer)</button>
+            <button type="button" id="dlpng" disabled>Height map PNG</button>
+          </div>
+        </div>
+        <dl class="facts" id="facts"></dl>
+      </div>
+
+      <div class="card panel">
+        <h2>Tones</h2>
+        <div class="legend" id="legend"><span class="hint">—</span></div>
+        <p class="hint">Each tone is a different number of light layers stacked on the dark base.
+          More layers hide more of the base, so that spot looks lighter.</p>
+      </div>
+
+      <div class="card panel">
+        <h2>How to print</h2>
+        <ol class="steps">
+          <li>Open the <b>.3mf</b> in Bambu Studio (double-click it).</li>
+          <li>Set filament 1 to your <b>dark</b> color, filament 2 to your <b>light</b> color.</li>
+          <li>Slice. The color change at <b id="swapZ">0.8 mm</b> (layer <b id="swapLayer">10</b>) is already set &mdash; look for the marker on the layer slider.</li>
+          <li>Supports: off. Print!</li>
+        </ol>
+        <p class="hint">Using another slicer? Load the STL with layer height <b id="layerHint">0.08 mm</b>
+          (first layer too) and add a filament change or pause at layer <b id="swapLayer2">10</b>.</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  plainterly · <a href="https://github.com/aschokking/plainterly-web">source</a> ·
+  licensed CC BY-NC-SA 4.0 · your picture never leaves your computer.
+</footer>
+
+<script src="core.js"></script>
+<script src="project_settings.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
