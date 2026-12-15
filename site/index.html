@@ -163,6 +163,12 @@
   .picked { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
   .picked .sw { width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(0,0,0,.2); flex: none; }
   #view.pickable { cursor: crosshair; }
+  canvas.curve {
+    width: 100%; aspect-ratio: 1; display: block; touch-action: none; cursor: crosshair;
+    border-radius: 8px; outline: none;
+  }
+  canvas.curve:focus-visible { box-shadow: 0 0 0 3px #f1cdb9; }
+  #curveReadout { min-height: 1.5em; font-variant-numeric: tabular-nums; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -241,8 +247,20 @@
       </div>
     </details>
 
+    <details open id="curveSection">
+      <summary><span class="num">5</span> Tone curve</summary>
+      <div class="section">
+        <p class="hint" style="margin-top:-4px">Bend the curve to brighten or darken parts of the picture:
+          left side = dark parts, right side = light parts. Up = brighter.
+          The strip on the left shows which printed tone each brightness becomes.</p>
+        <div class="presets" id="curvePresets"></div>
+        <canvas id="curve" class="curve" tabindex="0" aria-label="Tone curve editor. Arrow keys move the selected point, Tab selects the next point, Delete removes it."></canvas>
+        <p class="hint" id="curveReadout"></p>
+      </div>
+    </details>
+
     <details open>
-      <summary><span class="num">5</span> Filament colors</summary>
+      <summary><span class="num">6</span> Filament colors</summary>
       <div class="section">
         <div class="colors">
           <label class="color"><input type="color" data-key="darkColor"> Base (dark)</label>
@@ -253,7 +271,7 @@
     </details>
 
     <details>
-      <summary><span class="num">6</span> Advanced</summary>
+      <summary><span class="num">7</span> Advanced</summary>
       <div class="section">
         <div class="grid2" style="grid-template-columns: 1fr 1fr;">
           <label class="field"><span>Layer height (mm)</span><input type="number" data-key="layer" min="0.04" max="0.3" step="0.01"></label>
@@ -346,6 +364,7 @@
 </footer>
 
 <script src="core.js"></script>
+<script src="curve-editor.js"></script>
 <script src="project_settings.js"></script>
 <script src="app.js"></script>
 </body>

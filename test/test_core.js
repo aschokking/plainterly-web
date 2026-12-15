@@ -43,6 +43,39 @@ assert.strictEqual(P.swapLayer(0.8, 0.08), 10);
   console.log('ok color mixer');
 }
 
+// Tone curve.
+{
+  const id = P.curveLut([[0, 0], [1, 1]], 101);
+  assert(id.every((v, i) => Math.abs(v - i / 100) < 1e-6), 'identity curve');
+  assert(P.isIdentityCurve(P.DEFAULTS.curve));
+  const more = P.CURVE_PRESETS.find((p) => p.id === 'more').points;
+  const s = P.curveLut(more, 101);
+  assert(s[25] < 0.2 && s[75] > 0.8, 'S-curve darkens darks, lightens lights');
+  assert(Math.abs(s[0]) < 1e-6 && Math.abs(s[100] - 1) < 1e-6, 'endpoints kept');
+  for (const p of P.CURVE_PRESETS) {
+    const lut = P.curveLut(p.points, 256);
+    for (let i = 1; i < lut.length; i++) assert(lut[i] >= lut[i - 1] - 1e-6, `${p.id} is monotone`);
+  }
+  // Passes through its control points, and never overshoots them.
+  const pts = [[0, 0], [0.3, 0.6], [0.4, 0.62], [1, 1]];
+  const lut = P.curveLut(pts, 1001);
+  assert(Math.abs(lut[300] - 0.6) < 1e-3 && Math.abs(lut[400] - 0.62) < 1e-3);
+  for (let i = 300; i <= 400; i++) assert(lut[i] >= 0.6 - 1e-6 && lut[i] <= 0.62 + 1e-6, 'no overshoot');
+  // Unsorted input and moved endpoints are handled.
+  const lifted = P.curveLut([[1, 0.9], [0, 0.2]], 11);
+  assert(Math.abs(lifted[0] - 0.2) < 1e-6 && Math.abs(lifted[10] - 0.9) < 1e-6);
+
+  // In the pipeline: applies to content, not the dark letterbox.
+  const opts = { ...P.DEFAULTS, autoContrast: 0, blur: 0, contrast: 1, curve: [[0, 0.5], [1, 1]] };
+  const bins = P.resolveBins(opts);
+  const content = new Float32Array(4 * 2).fill(0); // black picture, 4x2, letterboxed into 4x6
+  const hm = P.buildHeightmap(content, 4, 2, 4, 6, bins, opts);
+  assert.strictEqual(hm.level[0], 0, 'letterbox stays level 0');
+  assert(hm.level[2 * 4] > 0, 'black content lifted by the curve');
+  assert.strictEqual(hm.hist.reduce((a, b) => a + b), 8, 'histogram counts content pixels');
+  console.log('ok tone curve');
+}
+
 function checkClosed(mesh, label) {
   const { positions: p, indices: ix } = mesh;
   // Every directed edge appears once and its reverse once -> closed + consistently wound.

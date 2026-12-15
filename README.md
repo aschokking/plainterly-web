@@ -41,6 +41,7 @@ npm test        # node test/test_core.js
 site/
   index.html              page + CSS
   app.js                  UI wiring, previews, downloads
+  curve-editor.js         tone curve editor widget
   core.js                 image pipeline, mesh, STL, 3MF, zip (pure, runs in Node too)
   project_settings.js     generated; see tools/
 test/test_core.js         bins match the CLI, meshes are watertight, zip is valid

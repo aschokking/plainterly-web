@@ -6,7 +6,7 @@ surface), but the STL works in any slicer. Used by students at
 https://plainterly.rovingcog.com.
 
 Pipeline: fit (cover crops / contain letterboxes dark) -> color mixer to gray -> percentile
-stretch on real content only -> letterbox -> gaussian blur -> mid-gray contrast ->
+stretch on real content only -> tone curve (content only) -> letterbox -> gaussian blur -> mid-gray contrast ->
 posterize into Beer-Lambert-spaced layer counts -> watertight mesh -> STL / 3MF.
 
 ## Commands
@@ -32,6 +32,13 @@ Everything runs client-side: no dependencies, no bundler, classic `<script>` tag
   never move. Presets (`MIX_PRESETS`) mimic B&W photography filters. With every
   slider at 0 it's exactly the CLI's grayscale. `fitSource` keeps RGB so the mix can
   change without refitting; the click-to-pick uses `bandFor`.
+- **Tone curve (web only).** `opts.curve` is a list of [input, output] points with
+  fixed-x end points; `curveLut` interpolates with monotone cubic (Fritsch-Carlson)
+  so the curve never overshoots its points. Applied right after the percentile
+  stretch, on picture content only (so letterbox bars stay level 0). The editor is
+  `site/curve-editor.js`; behind the curve it draws `hist` (from `buildHeightmap`,
+  taken before the curve) and a strip of which printed tone each output value
+  becomes (`toneAt` in app.js, which mirrors contrast + posterize + invert).
 - **No OpenSCAD.** `buildMesh` writes the solid directly: a triangulated grid of pixel
   centers on top (same piecewise-linear slopes as `surface()`), a flat bottom, side
   walls, and a true round tassel hole made by removing a block of grid cells and

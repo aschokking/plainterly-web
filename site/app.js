@@ -25,6 +25,30 @@
   $('#mixPresets').innerHTML = P.MIX_PRESETS.map((p) =>
     `<button type="button" data-preset="${p.id}" title="${p.hint}">${p.name}</button>`).join('');
 
+  $('#curvePresets').innerHTML = P.CURVE_PRESETS.map((p) =>
+    `<button type="button" data-curve="${p.id}" title="${p.hint}">${p.name}</button>`).join('');
+  const curveKey = (pts) => JSON.stringify(pts.map((p) => p.slice()).sort((a, b) => a[0] - b[0]));
+  const currentCurvePreset = () => P.CURVE_PRESETS.find((p) => curveKey(p.points) === curveKey(opts.curve));
+
+  const curveEditor = window.CurveEditor($('#curve'), {
+    get: () => opts.curve,
+    set: (pts) => { opts.curve = pts; syncControls(); schedule(); curveEditor.draw(); },
+    readout: $('#curveReadout'),
+  });
+
+  // Output brightness (after the curve) -> CSS color of the tone it prints as.
+  function toneAt(bins) {
+    return (v) => {
+      const L = bins.length;
+      let u = (v - 0.5) * opts.contrast + 0.5;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      let q = Math.min(L - 1, Math.floor(u * L));
+      if (opts.invert) q = L - 1 - q;
+      const [r, g, b] = toneColor(bins[q]);
+      return `rgb(${r},${g},${b})`;
+    };
+  }
+
   function currentPreset() {
     return P.MIX_PRESETS.find((p) => P.HUE_BANDS.every((b, i) => Number(opts[b.key]) === p.v[i]));
   }
@@ -53,6 +77,8 @@
     const preset = currentPreset();
     for (const b of $$('[data-preset]')) b.setAttribute('aria-pressed', String(!!preset && b.dataset.preset === preset.id));
     $('#presetHint').textContent = preset ? preset.hint : 'Custom mix.';
+    const cp = currentCurvePreset();
+    for (const b of $$('[data-curve]')) b.setAttribute('aria-pressed', String(!!cp && b.dataset.curve === cp.id));
     const custom = String(opts.binLayers).trim() !== '';
     for (const k of ['levels', 'opacityMm', 'maxSaturation']) {
       const el = $(`[data-key="${k}"]`);
@@ -100,6 +126,15 @@
     syncControls();
     schedule();
   });
+  $('#curvePresets').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-curve]');
+    if (!b) return;
+    opts.curve = P.CURVE_PRESETS.find((x) => x.id === b.dataset.curve).points.map((p) => p.slice());
+    syncControls();
+    schedule();
+    curveEditor.draw();
+  });
+  $('#curveSection').addEventListener('toggle', () => curveEditor.draw());
   $('#relief').addEventListener('change', render);
   $('#rotate').addEventListener('click', () => {
     [opts.width, opts.height] = [opts.height, opts.width];
@@ -116,6 +151,7 @@
   $('#calibrate').addEventListener('click', () => {
     Object.assign(opts, {
       fit: 'contain', binLayers: '0,1,2,3,4,5,6,7', contrast: 1, autoContrast: 0, blur: 0, invert: false,
+      curve: P.DEFAULTS.curve,
     });
     syncControls();
     setSource(calibrationCanvas(), 'calibration');
@@ -288,12 +324,13 @@
       setDownloads(false);
       return;
     }
-    if (!source) { result = null; updateInfo(bins); render(); return; }
+    if (!source) { result = null; updateInfo(bins); render(); curveEditor.draw(null, toneAt(bins)); return; }
     const f = fitSource();
     const gray = P.mixGray(f.rgb, f.cw * f.ch, opts);
     const hm = P.buildHeightmap(gray, f.cw, f.ch, f.tw, f.th, bins, opts);
     result = { hm, bins, gray };
     updateInfo(bins);
+    curveEditor.draw(hm.hist, toneAt(bins));
     render();
     setDownloads(true);
   }
@@ -567,7 +604,7 @@
     row.querySelector('input').focus({ preventScroll: true });
   });
 
-  window.addEventListener('resize', () => { if (result) render(); });
+  window.addEventListener('resize', () => { if (result) render(); curveEditor.draw(); });
 
   syncControls();
   update();

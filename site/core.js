@@ -33,6 +33,8 @@
     // Color -> tone mix, -100..100 per hue family (0 = plain luminance).
     mixRed: 0, mixOrange: 0, mixYellow: 0, mixGreen: 0,
     mixAqua: 0, mixBlue: 0, mixPurple: 0, mixMagenta: 0,
+    // Tone curve control points [input, output] in 0..1, endpoints at x=0 and x=1.
+    curve: Object.freeze([Object.freeze([0, 0]), Object.freeze([1, 1])]),
   });
 
   // ------------------------------------------------------- color -> gray mixing
@@ -88,6 +90,65 @@
   }
 
   const MIX_STRENGTH = 0.8;
+
+  // ------------------------------------------------------------------ tone curve
+
+  const CURVE_PRESETS = Object.freeze([
+    { id: 'linear', name: 'Linear', hint: 'No change.', points: [[0, 0], [1, 1]] },
+    { id: 'more', name: 'More contrast', hint: 'S-curve: darks get darker, lights get lighter.', points: [[0, 0], [0.25, 0.17], [0.75, 0.83], [1, 1]] },
+    { id: 'less', name: 'Less contrast', hint: 'Squeezes darks and lights toward the middle tones.', points: [[0, 0], [0.25, 0.32], [0.75, 0.68], [1, 1]] },
+    { id: 'lift', name: 'Lift shadows', hint: 'Brings out detail hiding in dark areas.', points: [[0, 0], [0.25, 0.4], [1, 1]] },
+    { id: 'tame', name: 'Tame highlights', hint: 'Brings back detail in bright areas.', points: [[0, 0], [0.75, 0.6], [1, 1]] },
+  ]);
+
+  function isIdentityCurve(points) {
+    return !points || points.length < 2 ||
+      (points.length === 2 && points[0][0] === 0 && points[0][1] === 0 && points[1][0] === 1 && points[1][1] === 1);
+  }
+
+  /*
+   * Lookup table (size entries over input 0..1) for a curve through the points,
+   * using monotone cubic (Fritsch-Carlson) interpolation: smooth like Lightroom's
+   * curve, but never overshooting between points. Flat beyond the end points.
+   */
+  function curveLut(points, size = 1024) {
+    const pts = points.map(([x, y]) => [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))])
+      .sort((a, b) => a[0] - b[0])
+      .filter((p, i, arr) => i === 0 || p[0] - arr[i - 1][0] > 1e-6);
+    const lut = new Float32Array(size);
+    if (pts.length < 2) {
+      for (let i = 0; i < size; i++) lut[i] = pts.length ? pts[0][1] : i / (size - 1);
+      return lut;
+    }
+    const n = pts.length;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const d = [];
+    for (let k = 0; k < n - 1; k++) d.push((ys[k + 1] - ys[k]) / (xs[k + 1] - xs[k]));
+    const m = new Array(n);
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (let k = 1; k < n - 1; k++) m[k] = d[k - 1] * d[k] <= 0 ? 0 : (d[k - 1] + d[k]) / 2;
+    for (let k = 0; k < n - 1; k++) {
+      if (d[k] === 0) { m[k] = 0; m[k + 1] = 0; continue; }
+      const a = m[k] / d[k], b = m[k + 1] / d[k], h = a * a + b * b;
+      if (h > 9) { const t = 3 / Math.sqrt(h); m[k] = t * a * d[k]; m[k + 1] = t * b * d[k]; }
+    }
+    let k = 0;
+    for (let i = 0; i < size; i++) {
+      const x = i / (size - 1);
+      let y;
+      if (x <= xs[0]) y = ys[0];
+      else if (x >= xs[n - 1]) y = ys[n - 1];
+      else {
+        while (x > xs[k + 1]) k++;
+        const hk = xs[k + 1] - xs[k], t = (x - xs[k]) / hk;
+        const t2 = t * t, t3 = t2 * t;
+        y = (2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * hk * m[k] +
+            (-2 * t3 + 3 * t2) * ys[k + 1] + (t3 - t2) * hk * m[k + 1];
+      }
+      lut[i] = Math.min(1, Math.max(0, y));
+    }
+    return lut;
+  }
 
   /*
    * rgb: Float32Array of n*3 values in 0..1. Returns n grayscale values in 0..1:
@@ -263,6 +324,20 @@
       }
     }
 
+    // Histogram of the picture going into the tone curve (for the curve editor).
+    const hist = new Uint32Array(128);
+    for (let i = 0; i < arr.length; i++) hist[Math.min(127, Math.floor(arr[i] * 128))]++;
+
+    // Tone curve: picture content only, so letterbox bars stay at level 0.
+    if (!isIdentityCurve(opts.curve)) {
+      const lut = curveLut(opts.curve);
+      const last = lut.length - 1;
+      for (let i = 0; i < arr.length; i++) {
+        const f = arr[i] * last, j = Math.min(last - 1, Math.floor(f)), t = f - j;
+        arr[i] = lut[j] * (1 - t) + lut[j + 1] * t;
+      }
+    }
+
     if (cw !== targetW || ch !== targetH) {
       const canvas = new Float32Array(targetW * targetH);
       const ox = Math.floor((targetW - cw) / 2);
@@ -291,7 +366,7 @@
       gray[i] = lut[q];
       counts[q]++;
     }
-    return { w: targetW, h: targetH, level, gray, counts };
+    return { w: targetW, h: targetH, level, gray, counts, hist };
   }
 
   // ------------------------------------------------------------------- geometry
@@ -718,6 +793,7 @@
   const api = {
     PX_PER_MM, HOLE_DIAMETER_MM, HOLE_FROM_EDGE_MM, DEFAULTS,
     HUE_BANDS, MIX_PRESETS, hueOf, mixGray, bandFor,
+    CURVE_PRESETS, isIdentityCurve, curveLut,
     pyRound, deriveBinLayers, parseBinLayers, resolveBins,
     targetSize, fitSize, buildHeightmap, holeCenter, buildMesh,
     meshToStl, meshTo3mf, makeZip, crc32, swapLayer,
