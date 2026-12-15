@@ -5,7 +5,7 @@ heightmap approach. Targets the Bambu X1C with AMS (2 filaments: dark base + lig
 surface), but the STL works in any slicer. Used by students at
 https://plainterly.rovingcog.com.
 
-Pipeline: grayscale -> fit (cover crops / contain letterboxes dark) -> percentile
+Pipeline: fit (cover crops / contain letterboxes dark) -> color mixer to gray -> percentile
 stretch on real content only -> letterbox -> gaussian blur -> mid-gray contrast ->
 posterize into Beer-Lambert-spaced layer counts -> watertight mesh -> STL / 3MF.
 
@@ -26,6 +26,12 @@ Everything runs client-side: no dependencies, no bundler, classic `<script>` tag
   github.com/aschokking/plainterly). Defaults, bin derivation (including Python's
   round-half-to-even, see `pyRound`), and the processing order should match it.
   core.js is pure (no DOM) so `test/test_core.js` can run under Node.
+- **Color mixer (web only, not in the CLI).** `mixGray` = ITU-R 601 luma plus a
+  per-hue adjustment: 8 hue families (`HUE_BANDS`, -100..100), interpolated linearly
+  around the hue circle and scaled by chroma (max - min) * `MIX_STRENGTH`, so grays
+  never move. Presets (`MIX_PRESETS`) mimic B&W photography filters. With every
+  slider at 0 it's exactly the CLI's grayscale. `fitSource` keeps RGB so the mix can
+  change without refitting; the click-to-pick uses `bandFor`.
 - **No OpenSCAD.** `buildMesh` writes the solid directly: a triangulated grid of pixel
   centers on top (same piecewise-linear slopes as `surface()`), a flat bottom, side
   walls, and a true round tassel hole made by removing a block of grid cells and

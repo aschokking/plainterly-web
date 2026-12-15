@@ -30,7 +30,98 @@
     hole: true,
     darkColor: '#161616',
     lightColor: '#f4f1ea',
+    // Color -> tone mix, -100..100 per hue family (0 = plain luminance).
+    mixRed: 0, mixOrange: 0, mixYellow: 0, mixGreen: 0,
+    mixAqua: 0, mixBlue: 0, mixPurple: 0, mixMagenta: 0,
   });
+
+  // ------------------------------------------------------- color -> gray mixing
+
+  // Hue families for the black & white mixer (like Lightroom's B&W panel).
+  const HUE_BANDS = Object.freeze([
+    { key: 'mixRed', name: 'Reds', hue: 0, color: '#e0362c' },
+    { key: 'mixOrange', name: 'Oranges', hue: 30, color: '#ee8a25' },
+    { key: 'mixYellow', name: 'Yellows', hue: 58, color: '#eccb2a' },
+    { key: 'mixGreen', name: 'Greens', hue: 120, color: '#3b9e4a' },
+    { key: 'mixAqua', name: 'Aquas', hue: 180, color: '#25afb3' },
+    { key: 'mixBlue', name: 'Blues', hue: 225, color: '#2f62d4' },
+    { key: 'mixPurple', name: 'Purples', hue: 270, color: '#7d45c7' },
+    { key: 'mixMagenta', name: 'Magentas', hue: 315, color: '#cf3aa3' },
+  ]);
+
+  // Classic black & white photography filters, as mixer settings.
+  // Order: red, orange, yellow, green, aqua, blue, purple, magenta.
+  const MIX_PRESETS = Object.freeze([
+    { id: 'natural', name: 'Natural', hint: 'Plain brightness, no color adjustments.', v: [0, 0, 0, 0, 0, 0, 0, 0] },
+    { id: 'red', name: 'Red filter', hint: 'Lightens reds and oranges, darkens blue skies and greens. Dramatic.', v: [60, 50, 30, -30, -40, -60, -20, 20] },
+    { id: 'yellow', name: 'Yellow filter', hint: 'Gentle: lightens warm colors a little, darkens blues.', v: [20, 30, 50, 10, -20, -40, -30, -10] },
+    { id: 'green', name: 'Green filter', hint: 'Lightens leaves and grass, darkens reds and skin.', v: [-40, -30, 10, 60, 30, -10, -20, -40] },
+    { id: 'blue', name: 'Blue filter', hint: 'Darkens reds, oranges and yellows (an orange cat turns dark), lightens blues.', v: [-50, -60, -40, -10, 30, 60, 40, -10] },
+  ]);
+
+  function hueOf(r, g, b) {
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), c = max - min;
+    if (c === 0) return 0;
+    let h;
+    if (max === r) h = ((g - b) / c) % 6;
+    else if (max === g) h = (b - r) / c + 2;
+    else h = (r - g) / c + 4;
+    h *= 60;
+    return h < 0 ? h + 360 : h;
+  }
+
+  // Mixer adjustment (-1..1) for every whole hue degree, linear between band centers.
+  function mixTable(opts) {
+    const centers = HUE_BANDS.map((b) => b.hue);
+    const vals = HUE_BANDS.map((b) => (Number(opts[b.key]) || 0) / 100);
+    const table = new Float32Array(360);
+    for (let h = 0; h < 360; h++) {
+      let k = centers.length - 1;
+      for (let i = 0; i < centers.length; i++) if (centers[i] <= h) k = i;
+      const next = (k + 1) % centers.length;
+      const c0 = centers[k], c1 = next === 0 ? centers[0] + 360 : centers[next];
+      const hh = h < c0 ? h + 360 : h;
+      const t = (hh - c0) / (c1 - c0);
+      table[h] = vals[k] * (1 - t) + vals[next] * t;
+    }
+    return table;
+  }
+
+  const MIX_STRENGTH = 0.8;
+
+  /*
+   * rgb: Float32Array of n*3 values in 0..1. Returns n grayscale values in 0..1:
+   * ITU-R 601 luma (same as PIL's convert("L")), shifted up or down by the mixer
+   * setting for the pixel's hue, scaled by its chroma so grays never change.
+   */
+  function mixGray(rgb, n, opts) {
+    const out = new Float32Array(n);
+    const active = HUE_BANDS.some((b) => Number(opts[b.key]));
+    const table = active ? mixTable(opts) : null;
+    for (let i = 0; i < n; i++) {
+      const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+      let v = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (active) {
+        const c = Math.max(r, g, b) - Math.min(r, g, b);
+        if (c > 0) v += table[Math.floor(hueOf(r, g, b)) % 360] * c * MIX_STRENGTH;
+        v = v < 0 ? 0 : v > 1 ? 1 : v;
+      }
+      out[i] = v;
+    }
+    return out;
+  }
+
+  // Nearest hue family for a color, or null if it's too gray for the mixer to matter.
+  function bandFor(r, g, b) {
+    if (Math.max(r, g, b) - Math.min(r, g, b) < 0.08) return null;
+    const h = hueOf(r, g, b);
+    let best = HUE_BANDS[0], bestD = 999;
+    for (const band of HUE_BANDS) {
+      const d = Math.min(Math.abs(h - band.hue), 360 - Math.abs(h - band.hue));
+      if (d < bestD) { bestD = d; best = band; }
+    }
+    return best;
+  }
 
   // Python's round(): ties go to the even neighbour. Keeps bins identical to the CLI.
   function pyRound(x) {
@@ -626,6 +717,7 @@
 
   const api = {
     PX_PER_MM, HOLE_DIAMETER_MM, HOLE_FROM_EDGE_MM, DEFAULTS,
+    HUE_BANDS, MIX_PRESETS, hueOf, mixGray, bandFor,
     pyRound, deriveBinLayers, parseBinLayers, resolveBins,
     targetSize, fitSize, buildHeightmap, holeCenter, buildMesh,
     meshToStl, meshTo3mf, makeZip, crc32, swapLayer,

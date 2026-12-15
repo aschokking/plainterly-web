@@ -140,6 +140,29 @@
   .steps b { font-variant-numeric: tabular-nums; }
   footer { padding: 0 clamp(16px, 4vw, 40px) 30px; color: var(--muted); font-size: 13px; }
   footer a { color: inherit; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .presets button { padding: 5px 10px; font-size: 13.5px; }
+  .presets button[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .mixer { display: grid; gap: 7px; }
+  .mixer label { display: grid; grid-template-columns: 74px 1fr 38px; gap: 10px; align-items: center; font-size: 13.5px; border-radius: 6px; }
+  .mixer .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .mixer label.flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { 0%, 40% { background: #fbe3d6; box-shadow: 0 0 0 4px #fbe3d6; } 100% { background: transparent; box-shadow: 0 0 0 4px transparent; } }
+  input[type=range].mix {
+    -webkit-appearance: none; appearance: none; height: 10px; border-radius: 5px;
+    background: linear-gradient(to right, #111, var(--hue), #fff); border: 1px solid rgba(0,0,0,.15);
+  }
+  input[type=range].mix::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 2px solid var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.3); cursor: pointer;
+  }
+  input[type=range].mix::-moz-range-thumb {
+    width: 13px; height: 13px; border-radius: 50%;
+    background: #fff; border: 2px solid var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.3); cursor: pointer;
+  }
+  .picked { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+  .picked .sw { width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(0,0,0,.2); flex: none; }
+  #view.pickable { cursor: crosshair; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -206,8 +229,20 @@
       </div>
     </details>
 
+    <details open id="mixSection">
+      <summary><span class="num">4</span> Color → tone</summary>
+      <div class="section">
+        <p class="hint" style="margin-top:-4px">Choose how each color in your picture turns into light or dark.
+          <b>Tip:</b> click a spot on the picture to find its slider.</p>
+        <div class="presets" id="mixPresets"></div>
+        <p class="hint" id="presetHint"></p>
+        <div class="mixer" id="mixSliders"></div>
+        <div id="picked" class="picked" hidden></div>
+      </div>
+    </details>
+
     <details open>
-      <summary><span class="num">4</span> Filament colors</summary>
+      <summary><span class="num">5</span> Filament colors</summary>
       <div class="section">
         <div class="colors">
           <label class="color"><input type="color" data-key="darkColor"> Base (dark)</label>
@@ -218,7 +253,7 @@
     </details>
 
     <details>
-      <summary><span class="num">5</span> Advanced</summary>
+      <summary><span class="num">6</span> Advanced</summary>
       <div class="section">
         <div class="grid2" style="grid-template-columns: 1fr 1fr;">
           <label class="field"><span>Layer height (mm)</span><input type="number" data-key="layer" min="0.04" max="0.3" step="0.01"></label>
@@ -257,6 +292,7 @@
     <div class="card viewer">
       <div class="seg" data-seg="view">
         <button type="button" data-value="print">Print preview</button>
+        <button type="button" data-value="gray">Black &amp; white</button>
         <button type="button" data-value="heightmap">Height map</button>
         <button type="button" data-value="original">Original</button>
       </div>

@@ -10,6 +10,39 @@ assert.deepStrictEqual(P.parseBinLayers('0, 1,2,4'), [0, 1, 2, 4]);
 assert.throws(() => P.parseBinLayers('1,2'));
 assert.strictEqual(P.swapLayer(0.8, 0.08), 10);
 
+// Color mixer.
+{
+  const px = (r, g, b) => new Float32Array([r, g, b]);
+  const luma = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+  const natural = { ...P.DEFAULTS };
+  const presetOpts = (id) => {
+    const p = P.MIX_PRESETS.find((x) => x.id === id);
+    const o = { ...P.DEFAULTS };
+    P.HUE_BANDS.forEach((b, i) => { o[b.key] = p.v[i]; });
+    return o;
+  };
+  const orange = [0.85, 0.5, 0.2];
+  // Default mix is plain luma.
+  assert(Math.abs(P.mixGray(px(...orange), 1, natural)[0] - luma(...orange)) < 1e-6);
+  // Grays are untouched by any mix.
+  assert(Math.abs(P.mixGray(px(0.4, 0.4, 0.4), 1, presetOpts('blue'))[0] - 0.4) < 1e-6);
+  // Blue filter darkens an orange cat; red filter lightens it.
+  assert(P.mixGray(px(...orange), 1, presetOpts('blue'))[0] < luma(...orange) - 0.2);
+  assert(P.mixGray(px(...orange), 1, presetOpts('red'))[0] > luma(...orange) + 0.15);
+  // A single slider only affects nearby hues.
+  const o = { ...P.DEFAULTS, mixOrange: -100 };
+  assert(P.mixGray(px(...orange), 1, o)[0] < luma(...orange) - 0.3);
+  assert(Math.abs(P.mixGray(px(0.2, 0.3, 0.9), 1, o)[0] - luma(0.2, 0.3, 0.9)) < 1e-6);
+  // Output stays in range.
+  assert.strictEqual(P.mixGray(px(1, 0.6, 0), 1, { ...P.DEFAULTS, mixOrange: 100 })[0], 1);
+  // Picking a color finds its family.
+  assert.strictEqual(P.bandFor(...orange).key, 'mixOrange');
+  assert.strictEqual(P.bandFor(0.1, 0.2, 0.8).key, 'mixBlue');
+  assert.strictEqual(P.bandFor(0.5, 0.5, 0.52), null);
+  assert.strictEqual(P.MIX_PRESETS.every((p) => p.v.length === P.HUE_BANDS.length), true);
+  console.log('ok color mixer');
+}
+
 function checkClosed(mesh, label) {
   const { positions: p, indices: ix } = mesh;
   // Every directed edge appears once and its reverse once -> closed + consistently wound.

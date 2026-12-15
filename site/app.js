@@ -8,11 +8,26 @@
   const opts = { ...P.DEFAULTS };
   const ui = { view: 'print' };
   let source = null;      // { bitmap, w, h, name }
-  let fitted = null;      // { key, content, cw, ch, colorCanvas }
+  let fitted = null;      // { key, rgb, cw, ch, tw, th, colorCanvas }
   let result = null;      // { hm, bins } for the current settings
   let pending = 0;
 
   const FIT_KEYS = new Set(['width', 'height', 'fit']);
+
+  // Build the color mixer controls (before listeners attach to [data-key]).
+  $('#mixSliders').innerHTML = P.HUE_BANDS.map((b) => `
+    <label data-band="${b.key}">
+      <span>${b.name}</span>
+      <input type="range" class="mix" data-key="${b.key}" min="-100" max="100" step="5"
+        style="--hue:${b.color}" aria-label="${b.name}: darker to lighter">
+      <span class="val" data-out="${b.key}"></span>
+    </label>`).join('');
+  $('#mixPresets').innerHTML = P.MIX_PRESETS.map((p) =>
+    `<button type="button" data-preset="${p.id}" title="${p.hint}">${p.name}</button>`).join('');
+
+  function currentPreset() {
+    return P.MIX_PRESETS.find((p) => P.HUE_BANDS.every((b, i) => Number(opts[b.key]) === p.v[i]));
+  }
 
   // ------------------------------------------------------------------ controls
 
@@ -30,8 +45,14 @@
     for (const out of $$('[data-out]')) {
       const k = out.dataset.out;
       const v = opts[k];
-      out.textContent = k === 'levels' ? String(v) : k === 'autoContrast' ? `${v}%` : Number(v).toFixed(2);
+      out.textContent = k === 'levels' ? String(v)
+        : k === 'autoContrast' ? `${v}%`
+        : k.startsWith('mix') ? (v > 0 ? `+${v}` : String(v))
+        : Number(v).toFixed(2);
     }
+    const preset = currentPreset();
+    for (const b of $$('[data-preset]')) b.setAttribute('aria-pressed', String(!!preset && b.dataset.preset === preset.id));
+    $('#presetHint').textContent = preset ? preset.hint : 'Custom mix.';
     const custom = String(opts.binLayers).trim() !== '';
     for (const k of ['levels', 'opacityMm', 'maxSaturation']) {
       const el = $(`[data-key="${k}"]`);
@@ -71,6 +92,14 @@
       schedule();
     });
   }
+  $('#mixPresets').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-preset]');
+    if (!b) return;
+    const p = P.MIX_PRESETS.find((x) => x.id === b.dataset.preset);
+    P.HUE_BANDS.forEach((band, i) => { opts[band.key] = p.v[i]; });
+    syncControls();
+    schedule();
+  });
   $('#relief').addEventListener('change', render);
   $('#rotate').addEventListener('click', () => {
     [opts.width, opts.height] = [opts.height, opts.width];
@@ -239,12 +268,12 @@
       cw = tw; ch = th;
     }
     const data = colorCanvas.getContext('2d').getImageData(0, 0, cw, ch).data;
-    const content = new Float32Array(cw * ch);
-    for (let i = 0; i < content.length; i++) {
-      // ITU-R 601 luma, same as PIL's convert("L").
-      content[i] = (data[i * 4] * 299 + data[i * 4 + 1] * 587 + data[i * 4 + 2] * 114) / 255000;
+    // Keep color: the mixer turns it into gray on every update.
+    const rgb = new Float32Array(cw * ch * 3);
+    for (let i = 0; i < cw * ch; i++) {
+      rgb[i * 3] = data[i * 4] / 255; rgb[i * 3 + 1] = data[i * 4 + 1] / 255; rgb[i * 3 + 2] = data[i * 4 + 2] / 255;
     }
-    fitted = { key, content, cw, ch, tw, th, colorCanvas };
+    fitted = { key, rgb, cw, ch, tw, th, colorCanvas };
     return fitted;
   }
 
@@ -261,8 +290,9 @@
     }
     if (!source) { result = null; updateInfo(bins); render(); return; }
     const f = fitSource();
-    const hm = P.buildHeightmap(f.content, f.cw, f.ch, f.tw, f.th, bins, opts);
-    result = { hm, bins };
+    const gray = P.mixGray(f.rgb, f.cw * f.ch, opts);
+    const hm = P.buildHeightmap(gray, f.cw, f.ch, f.tw, f.th, bins, opts);
+    result = { hm, bins, gray };
     updateInfo(bins);
     render();
     setDownloads(true);
@@ -292,6 +322,7 @@
     canvas.hidden = !has;
     $('#empty').hidden = has;
     $('#reliefToggle').hidden = !has || ui.view !== 'print';
+    canvas.classList.toggle('pickable', has);
     if (!has) return;
     const { hm, bins } = result;
     const W = hm.w, H = hm.h;
@@ -306,6 +337,22 @@
       canvas.getContext('2d').putImageData(img, 0, 0);
       cutHole(canvas);
       canvas.style.imageRendering = 'pixelated';
+    } else if (ui.view === 'gray') {
+      // The picture after the color mix, before contrast and posterizing.
+      canvas.width = W; canvas.height = H;
+      const img = new ImageData(W, H);
+      const ox = Math.floor((W - fitted.cw) / 2), oy = Math.floor((H - fitted.ch) / 2);
+      for (let i = 0; i < W * H; i++) img.data[i * 4 + 3] = 255;
+      for (let y = 0; y < fitted.ch; y++) {
+        for (let x = 0; x < fitted.cw; x++) {
+          const v = Math.round(result.gray[y * fitted.cw + x] * 255);
+          const o = ((y + oy) * W + x + ox) * 4;
+          img.data[o] = img.data[o + 1] = img.data[o + 2] = v;
+        }
+      }
+      canvas.getContext('2d').putImageData(img, 0, 0);
+      cutHole(canvas);
+      canvas.style.imageRendering = 'auto';
     } else if (ui.view === 'original') {
       canvas.width = W; canvas.height = H;
       const g = canvas.getContext('2d');
@@ -489,6 +536,36 @@
     const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
     save(blob, `${baseName()}-heightmap.png`);
   }));
+
+  // Click the picture to find which mixer slider controls that color.
+  $('#view').addEventListener('click', (e) => {
+    if (!result || !fitted) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const tx = Math.floor(((e.clientX - rect.left) / rect.width) * fitted.tw);
+    const ty = Math.floor(((e.clientY - rect.top) / rect.height) * fitted.th);
+    const x = tx - Math.floor((fitted.tw - fitted.cw) / 2), y = ty - Math.floor((fitted.th - fitted.ch) / 2);
+    if (x < 0 || y < 0 || x >= fitted.cw || y >= fitted.ch) return;
+    const i = (y * fitted.cw + x) * 3;
+    const [r, g, b] = [fitted.rgb[i], fitted.rgb[i + 1], fitted.rgb[i + 2]];
+    const band = P.bandFor(r, g, b);
+    const css = `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
+    const picked = $('#picked');
+    picked.hidden = false;
+    $('#mixSection').open = true;
+    if (!band) {
+      picked.innerHTML = `<span class="sw" style="background:${css}"></span>
+        <span>That spot is nearly gray, so the color sliders barely affect it. Try Contrast or Invert instead.</span>`;
+      return;
+    }
+    picked.innerHTML = `<span class="sw" style="background:${css}"></span>
+      <span>That color is in <b>${band.name}</b>. Slide left to make it darker, right for lighter.</span>`;
+    const row = $(`[data-band="${band.key}"]`);
+    row.classList.remove('flash');
+    void row.offsetWidth; // restart the animation
+    row.classList.add('flash');
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    row.querySelector('input').focus({ preventScroll: true });
+  });
 
   window.addEventListener('resize', () => { if (result) render(); });
 
