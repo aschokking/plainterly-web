@@ -402,7 +402,8 @@
       canvas.style.imageRendering = 'auto';
     }
     // Display at a consistent physical scale so width/height changes are visible.
-    const maxH = Math.min(window.innerHeight * 0.72, 760);
+    // Leave room for the view tabs, padding and relief toggle so the pinned viewer fits.
+    const maxH = Math.max(240, Math.min(window.innerHeight - 230, 760));
     const scale = Math.min(maxH / opts.height, 680 / opts.width);
     canvas.style.width = `${Math.round(opts.width * scale)}px`;
     canvas.style.height = 'auto'; // canvas pixels already have the bookmark's aspect

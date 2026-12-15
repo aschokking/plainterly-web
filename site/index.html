@@ -46,6 +46,19 @@
     box-shadow: var(--shadow);
   }
   .controls { padding: 6px 0; }
+  /* Side-by-side layout: the controls scroll on their own so the preview stays in view. */
+  @media (min-width: 821px) {
+    .controls {
+      position: sticky; top: 12px;
+      max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+      overflow-y: auto; overscroll-behavior: contain;
+      scrollbar-width: thin; scrollbar-color: #cfc6b6 transparent;
+    }
+  }
+  /* Wide layout: keep the preview pinned while the info panels scroll beside it. */
+  @media (min-width: 1101px) {
+    .viewer { position: sticky; top: 12px; }
+  }
   details { border-top: 1px solid var(--line); }
   details:first-of-type { border-top: 0; }
   summary {
@@ -98,7 +111,7 @@
   button.primary:hover { filter: brightness(1.05); }
   button:disabled { opacity: .5; cursor: progress; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { border: 0; border-radius: 0; padding: 6px 12px; background: #fff; }
+  .seg button { border: 0; border-radius: 0; padding: 6px 11px; background: #fff; white-space: nowrap; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
 
